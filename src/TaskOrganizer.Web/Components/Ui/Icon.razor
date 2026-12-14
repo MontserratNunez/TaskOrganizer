@@ -1,0 +1,14 @@
+﻿@* Icono Lucide del sprite local. Decorativo: el texto accesible lo aporta quien lo usa. *@
+<svg class="@CssClass" aria-hidden="true" focusable="false">
+    <use href="@($"{Assets["icons/lucide-sprite.svg"]}#{Name}")"></use>
+</svg>
+
+@code {
+    [Parameter, EditorRequired]
+    public string Name { get; set; } = string.Empty;
+
+    [Parameter]
+    public string? Class { get; set; }
+
+    private string CssClass => string.IsNullOrEmpty(Class) ? "icon" : $"icon {Class}";
+}

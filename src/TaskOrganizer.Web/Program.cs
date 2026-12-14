@@ -1,5 +1,6 @@
 ﻿using TaskOrganizer.Application;
 using TaskOrganizer.Infrastructure;
+using TaskOrganizer.Web;
 using TaskOrganizer.Web.Components;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -9,7 +10,8 @@ builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 builder.Services
     .AddApplication()
-    .AddInfrastructure(builder.Configuration);
+    .AddInfrastructure(builder.Configuration)
+    .AddWebUi();
 
 var app = builder.Build();
 

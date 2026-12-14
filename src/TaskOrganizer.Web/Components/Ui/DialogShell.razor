@@ -1,0 +1,80 @@
+﻿@* Base de Modal y BottomSheet sobre <dialog> nativo. El contenido solo se renderiza si está abierto. *@
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+<dialog @ref="_dialog"
+        class="@($"dialog {Class}")"
+        aria-labelledby="@_titleId"
+        @oncancel="RequestCloseAsync"
+        @oncancel:preventDefault
+        @onclose="RequestCloseAsync">
+    @if (Open)
+    {
+        <div class="dialog-header">
+            <h2 id="@_titleId">@Title</h2>
+            <IconButton IconName="x" Label="Cerrar" OnClick="RequestCloseAsync" />
+        </div>
+        <div class="dialog-body">@ChildContent</div>
+        @if (Footer is not null)
+        {
+            <div class="dialog-footer">@Footer</div>
+        }
+    }
+</dialog>
+
+@code {
+    private readonly string _titleId = $"dialog-{Guid.NewGuid():N}";
+    private ElementReference _dialog;
+    private IJSObjectReference? _module;
+    private bool _shown;
+
+    [Parameter]
+    public bool Open { get; set; }
+
+    [Parameter, EditorRequired]
+    public string Title { get; set; } = string.Empty;
+
+    [Parameter]
+    public string? Class { get; set; }
+
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+    [Parameter]
+    public RenderFragment? Footer { get; set; }
+
+    /// <summary>El usuario pide cerrar (botón o Esc); el padre decide poniendo <see cref="Open"/> a false.</summary>
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (Open == _shown)
+        {
+            return;
+        }
+
+        _shown = Open;
+        _module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/dialog.js");
+        await _module.InvokeVoidAsync(Open ? "show" : "close", _dialog);
+    }
+
+    private Task RequestCloseAsync() => Open ? OnClose.InvokeAsync() : Task.CompletedTask;
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_module is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await _module.DisposeAsync();
+        }
+        catch (JSDisconnectedException)
+        {
+            // El circuito ya se cerró: no queda nada que liberar en el navegador.
+        }
+    }
+}

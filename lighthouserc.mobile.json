@@ -1,7 +1,7 @@
 ﻿{
   "ci": {
     "collect": {
-      "url": ["http://localhost:5000/"],
+      "url": ["http://localhost:5000/todo", "http://localhost:5000/history", "http://localhost:5000/calendar"],
       "numberOfRuns": 3,
       "settings": { "formFactor": "mobile" }
     },

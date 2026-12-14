@@ -1,0 +1,21 @@
+﻿@* Diálogo centrado (confirmaciones, elección de alcance). *@
+<DialogShell Class="modal" Open="Open" Title="@Title" Footer="Footer" OnClose="OnClose">
+    @ChildContent
+</DialogShell>
+
+@code {
+    [Parameter]
+    public bool Open { get; set; }
+
+    [Parameter, EditorRequired]
+    public string Title { get; set; } = string.Empty;
+
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+    [Parameter]
+    public RenderFragment? Footer { get; set; }
+
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+}

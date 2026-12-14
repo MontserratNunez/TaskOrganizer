@@ -1,0 +1,103 @@
+﻿<div class="action-menu @Class" @onkeydown="OnKeyDownAsync">
+    <IconButton @ref="_trigger"
+                IconName="ellipsis"
+                Label="@Label"
+                OnClick="Toggle"
+                aria-haspopup="menu"
+                aria-expanded="@(_open ? "true" : "false")" />
+    @if (_open)
+    {
+        <div class="menu-backdrop" @onclick="Close"></div>
+        <div class="menu" role="menu">
+            @for (var i = 0; i < Items.Count; i++)
+            {
+                var index = i;
+                var item = Items[index];
+                <button @ref="_items[index]"
+                        type="button"
+                        role="menuitem"
+                        class="@(item.Danger ? "menu-item danger" : "menu-item")"
+                        @onfocus="() => _focused = index"
+                        @onclick="() => SelectAsync(item)">
+                    <Icon Name="@item.IconName" />
+                    @item.Label
+                </button>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private IconButton? _trigger;
+    private ElementReference[] _items = [];
+    private bool _open;
+    private bool _focusFirst;
+    private int _focused;
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<MenuAction> Items { get; set; } = [];
+
+    [Parameter]
+    public string Label { get; set; } = "Más acciones";
+
+    [Parameter]
+    public string? Class { get; set; }
+
+    protected override void OnParametersSet()
+    {
+        if (_items.Length != Items.Count)
+        {
+            _items = new ElementReference[Items.Count];
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusFirst && _items.Length > 0)
+        {
+            _focusFirst = false;
+            await _items[0].FocusAsync();
+        }
+    }
+
+    private void Toggle()
+    {
+        _open = !_open;
+        _focusFirst = _open;
+        _focused = 0;
+    }
+
+    private void Close() => _open = false;
+
+    private async Task SelectAsync(MenuAction item)
+    {
+        Close();
+        await item.OnSelect();
+    }
+
+    private async Task OnKeyDownAsync(KeyboardEventArgs args)
+    {
+        if (!_open || _items.Length == 0)
+        {
+            return;
+        }
+
+        switch (args.Key)
+        {
+            case "Escape":
+                Close();
+                if (_trigger is not null)
+                {
+                    await _trigger.FocusAsync();
+                }
+
+                break;
+            case "ArrowDown":
+                await _items[(_focused + 1) % _items.Length].FocusAsync();
+                break;
+            case "ArrowUp":
+                await _items[(_focused + _items.Length - 1) % _items.Length].FocusAsync();
+                break;
+        }
+    }
+}

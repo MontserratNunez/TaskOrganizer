@@ -1,0 +1,47 @@
+﻿@implements IDisposable
+@inject ToastService Toasts
+
+@* La región aria-live existe siempre para que se anuncien los avisos nuevos. *@
+<div class="toasts" role="status" aria-live="polite">
+    @foreach (var toast in Toasts.Toasts)
+    {
+        <div class="toast" @key="toast.Id">
+            <span>@toast.Message</span>
+            @if (toast.ActionLabel is not null)
+            {
+                <button type="button" class="toast-action" @onclick="() => Toasts.RunActionAsync(toast.Id)">
+                    @toast.ActionLabel
+                </button>
+            }
+            <IconButton IconName="x" Label="Cerrar aviso" OnClick="() => Toasts.ExpireAsync(toast.Id)" />
+        </div>
+    }
+</div>
+
+@code {
+    protected override void OnInitialized()
+    {
+        Toasts.Changed += OnChanged;
+        Toasts.Expired += OnExpired;
+    }
+
+    public void Dispose()
+    {
+        Toasts.Changed -= OnChanged;
+        Toasts.Expired -= OnExpired;
+    }
+
+    private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private void OnExpired(Guid id) => _ = InvokeAsync(async () =>
+    {
+        try
+        {
+            await Toasts.ExpireAsync(id);
+        }
+        catch (Exception ex)
+        {
+            await DispatchExceptionAsync(ex);
+        }
+    });
+}

@@ -1,0 +1,37 @@
+﻿@* Botón de solo icono: la etiqueta es obligatoria (aria-label y tooltip). *@
+<button @ref="_button"
+        @attributes="AdditionalAttributes"
+        type="button"
+        class="@CssClass"
+        aria-label="@Label"
+        title="@Label"
+        disabled="@Disabled"
+        @onclick="OnClick">
+    <Icon Name="@IconName" />
+</button>
+
+@code {
+    private ElementReference _button;
+
+    [Parameter, EditorRequired]
+    public string IconName { get; set; } = string.Empty;
+
+    [Parameter, EditorRequired]
+    public string Label { get; set; } = string.Empty;
+
+    [Parameter]
+    public bool Disabled { get; set; }
+
+    [Parameter]
+    public string? Class { get; set; }
+
+    [Parameter]
+    public EventCallback<MouseEventArgs> OnClick { get; set; }
+
+    [Parameter(CaptureUnmatchedValues = true)]
+    public IReadOnlyDictionary<string, object>? AdditionalAttributes { get; set; }
+
+    private string CssClass => $"icon-btn {Class}".TrimEnd();
+
+    public ValueTask FocusAsync() => _button.FocusAsync();
+}

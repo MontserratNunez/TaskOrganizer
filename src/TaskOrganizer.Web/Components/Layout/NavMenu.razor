@@ -1,0 +1,38 @@
+﻿@implements IDisposable
+@inject NavigationManager Navigation
+
+<nav class="nav" aria-label="Secciones">
+    @foreach (var section in Sections)
+    {
+        var active = IsActive(section);
+        <a href="@section.Href" class="@(active ? "nav-link active" : "nav-link")" aria-current="@(active ? "page" : null)">
+            <Icon Name="@section.IconName" />
+            <span>@section.Label</span>
+        </a>
+    }
+</nav>
+
+@code {
+    private static readonly Section[] Sections =
+    [
+        new("todo", "TODO", "check-square"),
+        new("history", "Historial", "history"),
+        new("calendar", "Calendario", "calendar"),
+    ];
+
+    protected override void OnInitialized() => Navigation.LocationChanged += OnLocationChanged;
+
+    public void Dispose() => Navigation.LocationChanged -= OnLocationChanged;
+
+    private bool IsActive(Section section)
+    {
+        var path = Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0].TrimEnd('/');
+
+        // La raíz muestra el TODO.
+        return path.Length == 0 ? section.Href == "todo" : path.Equals(section.Href, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs args) => _ = InvokeAsync(StateHasChanged);
+
+    private sealed record Section(string Href, string Label, string IconName);
+}

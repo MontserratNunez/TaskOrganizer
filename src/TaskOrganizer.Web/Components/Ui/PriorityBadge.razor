@@ -1,0 +1,15 @@
+﻿@using TaskOrganizer.Domain.Notes
+
+@* El color nunca es la única señal: sin texto visible, el nombre queda para lectores de pantalla. *@
+<span class="priority @PriorityDisplay.CssClass(Priority)">
+    <span class="priority-dot" aria-hidden="true"></span>
+    <span class="@(ShowLabel ? null : "visually-hidden")">@PriorityDisplay.Label(Priority)</span>
+</span>
+
+@code {
+    [Parameter, EditorRequired]
+    public PriorityLevel Priority { get; set; }
+
+    [Parameter]
+    public bool ShowLabel { get; set; } = true;
+}
