@@ -1,0 +1,16 @@
+﻿{
+  "ci": {
+    "collect": {
+      "url": ["http://localhost:5000/"],
+      "numberOfRuns": 3,
+      "settings": { "formFactor": "mobile" }
+    },
+    "assert": {
+      "assertions": {
+        "first-contentful-paint": ["error", { "maxNumericValue": 1500 }],
+        "largest-contentful-paint": ["error", { "maxNumericValue": 2000 }],
+        "total-byte-weight": ["error", { "maxNumericValue": 153600 }]
+      }
+    }
+  }
+}

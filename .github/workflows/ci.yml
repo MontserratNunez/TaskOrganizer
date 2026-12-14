@@ -1,0 +1,37 @@
+﻿name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - run: dotnet restore
+      - run: dotnet build --no-restore -c Release
+      - run: dotnet test --no-build -c Release --filter "FullyQualifiedName!~E2E"
+
+  lighthouse:
+    needs: build-test
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        profile: [mobile, desktop]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - run: dotnet publish src/TaskOrganizer.Web -c Release -o publish
+      - name: Start app
+        run: |
+          ASPNETCORE_URLS=http://localhost:5000 dotnet publish/TaskOrganizer.Web.dll &
+          npx --yes wait-on http://localhost:5000 --timeout 60000
+      - name: Lighthouse (${{ matrix.profile }})
+        run: npx --yes @lhci/cli@0.14.x autorun --config=lighthouserc.${{ matrix.profile }}.json
