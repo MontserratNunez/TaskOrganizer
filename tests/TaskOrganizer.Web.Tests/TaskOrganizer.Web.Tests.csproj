@@ -23,6 +23,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\TaskOrganizer.Web\TaskOrganizer.Web.csproj" />
     <ProjectReference Include="..\..\src\TaskOrganizer.Application\TaskOrganizer.Application.csproj" />
+    <ProjectReference Include="..\TaskOrganizer.TestSupport\TaskOrganizer.TestSupport.csproj" />
   </ItemGroup>
 
 </Project>

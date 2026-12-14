@@ -1,0 +1,88 @@
+﻿<form class="note-form" @onsubmit="SubmitAsync" @onkeydown="OnKeyDownAsync" novalidate>
+    <label class="field">
+        <span class="visually-hidden">Título</span>
+        <input @ref="_titleInput" @bind="_model.Title" class="input input-title" placeholder="Título"
+               maxlength="@NoteTitle.MaxLength" autofocus autocomplete="off"
+               aria-invalid="@(_error is null ? "false" : "true")" />
+    </label>
+    @if (_error is not null)
+    {
+        <p class="field-error" role="alert">@_error</p>
+    }
+
+    <label class="field">
+        <span class="visually-hidden">Descripción</span>
+        <textarea @bind="_model.Description" class="input" rows="3" placeholder="Descripción (opcional)"
+                  maxlength="@Note.MaxDescriptionLength"></textarea>
+    </label>
+
+    <fieldset class="priority-picker">
+        <legend class="visually-hidden">Prioridad</legend>
+        @foreach (var priority in BoardState.Priorities)
+        {
+            <label class="@(_model.Priority == priority ? "priority-option selected" : "priority-option")">
+                <input type="radio" class="visually-hidden" name="@_radioName" value="@priority"
+                       checked="@(_model.Priority == priority)" @onchange="() => _model.Priority = priority" />
+                <PriorityBadge Priority="priority" />
+            </label>
+        }
+    </fieldset>
+
+    <div class="form-actions">
+        <Button Variant="ButtonVariant.Ghost" OnClick="() => OnCancel.InvokeAsync()">Cancelar</Button>
+        <Button Variant="ButtonVariant.Primary" Type="submit">@SubmitLabel</Button>
+    </div>
+</form>
+
+@code {
+    private readonly string _radioName = $"priority-{Guid.NewGuid():N}";
+    private readonly NoteFormModel _model = new();
+    private ElementReference _titleInput;
+    private string? _error;
+
+    [Parameter]
+    public NoteDto? Existing { get; set; }
+
+    [Parameter, EditorRequired]
+    public string SubmitLabel { get; set; } = string.Empty;
+
+    [Parameter]
+    public EventCallback<NoteFormModel> OnSubmit { get; set; }
+
+    [Parameter]
+    public EventCallback OnCancel { get; set; }
+
+    protected override void OnInitialized()
+    {
+        if (Existing is { } note)
+        {
+            _model.Title = note.Title;
+            _model.Description = note.Description;
+            _model.Priority = note.Priority;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // En la edición en línea no hay <dialog> que aplique "autofocus".
+        if (firstRender && Existing is not null)
+        {
+            await _titleInput.FocusAsync();
+        }
+    }
+
+    private async Task SubmitAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_model.Title))
+        {
+            _error = "El título es obligatorio.";
+            return;
+        }
+
+        _error = null;
+        await OnSubmit.InvokeAsync(_model);
+    }
+
+    private Task OnKeyDownAsync(KeyboardEventArgs args) =>
+        args.Key == "Escape" ? OnCancel.InvokeAsync() : Task.CompletedTask;
+}

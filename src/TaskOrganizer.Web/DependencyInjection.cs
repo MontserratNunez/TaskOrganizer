@@ -9,6 +9,8 @@ public static class DependencyInjection
         ArgumentNullException.ThrowIfNull(services);
         services.AddSingleton(TimeProvider.System);
         services.AddScoped<ToastService>();
+        services.AddSingleton<UseCaseRunner>();
+        services.AddScoped<TodoActions>();
         return services;
     }
 }

@@ -1,0 +1,81 @@
+﻿<li class="@CssClass" data-note-id="@Note.Id" tabindex="0" aria-describedby="board-keys">
+    @if (IsEditing)
+    {
+        <NoteForm Existing="Note" SubmitLabel="Guardar"
+                  OnSubmit="form => Actions.SaveAsync(Note, form)"
+                  OnCancel="Actions.CancelEdit" />
+    }
+    else
+    {
+        <button type="button" class="icon-btn drag-handle" data-drag-handle tabindex="-1"
+                aria-label="Arrastrar para mover" title="Arrastrar para mover">
+            <Icon Name="grip-vertical" />
+        </button>
+        <button type="button" role="checkbox" class="check"
+                aria-checked="@(IsLeaving ? "true" : "false")"
+                aria-label="@($"Completar: {Note.Title}")"
+                @onclick="() => Actions.CompleteAsync(Note)">
+            <span class="check-box"><Icon Name="check" /></span>
+        </button>
+        <div class="note-text">
+            <span class="note-title">@Note.Title</span>
+            @if (Note.Description is not null)
+            {
+                <p class="note-description">@Note.Description</p>
+            }
+            @if (IsPostponed)
+            {
+                <span class="visually-hidden">Pospuesta</span>
+            }
+        </div>
+        <div class="row-actions">
+            <IconButton IconName="pencil" Label="Editar" OnClick="() => Actions.BeginEdit(Note.Id)" />
+            <IconButton IconName="@PostponeIcon" Label="@PostponeLabel" OnClick="() => Actions.TogglePostponedAsync(Note)" />
+            <IconButton IconName="trash-2" Label="Borrar" OnClick="() => Actions.Delete(Note)" />
+        </div>
+        <ActionMenu Class="touch-only" Items="MenuItems" />
+    }
+</li>
+
+@code {
+    [CascadingParameter]
+    public INoteCardActions Actions { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public NoteDto Note { get; set; } = default!;
+
+    [Parameter]
+    public bool IsEditing { get; set; }
+
+    [Parameter]
+    public bool IsLeaving { get; set; }
+
+    private bool IsPostponed => Note.Status == NoteStatus.Postponed;
+
+    private string PostponeIcon => IsPostponed ? "play" : "clock";
+
+    private string PostponeLabel => IsPostponed ? "Reanudar" : "Posponer";
+
+    private string CssClass => string.Join(' ', new[]
+    {
+        "note row",
+        IsPostponed ? "postponed" : null,
+        IsLeaving ? "leaving" : null,
+        IsEditing ? "editing" : null,
+    }.Where(c => c is not null));
+
+    private IReadOnlyList<MenuAction> MenuItems =>
+    [
+        new("Editar", "pencil", () =>
+        {
+            Actions.BeginEdit(Note.Id);
+            return Task.CompletedTask;
+        }),
+        new(PostponeLabel, PostponeIcon, () => Actions.TogglePostponedAsync(Note)),
+        new("Borrar", "trash-2", () =>
+        {
+            Actions.Delete(Note);
+            return Task.CompletedTask;
+        }, Danger: true),
+    ];
+}

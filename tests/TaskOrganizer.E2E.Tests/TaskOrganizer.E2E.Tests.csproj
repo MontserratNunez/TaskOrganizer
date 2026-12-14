@@ -17,4 +17,9 @@
     <Using Include="Xunit" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Solo garantiza que la app esté compilada: los tests la arrancan como proceso aparte. -->
+    <ProjectReference Include="..\..\src\TaskOrganizer.Web\TaskOrganizer.Web.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
 </Project>

@@ -1,0 +1,38 @@
+﻿@* data-drop-group y data-zone son el contrato con wwwroot/js/board.js. *@
+<section class="group @PriorityDisplay.CssClass(Priority) @(Active.Count + Postponed.Count == 0 ? "empty" : null)"
+         data-drop-group="@((int)Priority)">
+    <h2 class="group-header">
+        <span class="priority-dot" aria-hidden="true"></span>
+        @PriorityDisplay.Label(Priority)
+        <span class="group-count">@(Active.Count + Postponed.Count)</span>
+    </h2>
+    <ul class="zone" data-zone="active" aria-label="@($"{PriorityDisplay.Label(Priority)}: activas")">
+        @foreach (var note in Active)
+        {
+            <NoteCard @key="note.Id" Note="note" IsEditing="note.Id == EditingId" IsLeaving="note.Id == LeavingId" />
+        }
+    </ul>
+    <ul class="zone" data-zone="postponed" aria-label="@($"{PriorityDisplay.Label(Priority)}: pospuestas")">
+        @foreach (var note in Postponed)
+        {
+            <NoteCard @key="note.Id" Note="note" IsEditing="note.Id == EditingId" IsLeaving="note.Id == LeavingId" />
+        }
+    </ul>
+</section>
+
+@code {
+    [Parameter, EditorRequired]
+    public PriorityLevel Priority { get; set; }
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<NoteDto> Active { get; set; } = [];
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<NoteDto> Postponed { get; set; } = [];
+
+    [Parameter]
+    public Guid? EditingId { get; set; }
+
+    [Parameter]
+    public Guid? LeavingId { get; set; }
+}

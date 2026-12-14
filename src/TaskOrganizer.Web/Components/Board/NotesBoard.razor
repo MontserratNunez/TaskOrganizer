@@ -1,0 +1,242 @@
+﻿@implements INoteCardActions
+@implements IAsyncDisposable
+@inject TodoActions Todo
+@inject ToastService Toasts
+@inject TimeProvider Time
+@inject IJSRuntime JS
+
+<PageHeader Title="TODO">
+    <Actions>
+        <Button Variant="ButtonVariant.Primary" IconName="plus" OnClick="() => _creating = true">Nueva nota</Button>
+    </Actions>
+</PageHeader>
+
+<p id="board-keys" class="visually-hidden">
+    Con una nota enfocada, Alt y flecha arriba o abajo la mueve; Alt y flecha izquierda o derecha cambia su prioridad.
+</p>
+
+<CascadingValue Value="(INoteCardActions)this" IsFixed="true">
+    <div class="board" @ref="_root">
+        @if (_state is not null)
+        {
+            @foreach (var priority in BoardState.Priorities)
+            {
+                <PriorityGroup @key="priority"
+                               Priority="priority"
+                               Active="_state.Zone(priority, NoteStatus.Pending)"
+                               Postponed="_state.Zone(priority, NoteStatus.Postponed)"
+                               EditingId="_editingId"
+                               LeavingId="_leavingId" />
+            }
+        }
+    </div>
+</CascadingValue>
+
+<p class="visually-hidden" aria-live="polite">@_announcement</p>
+
+<BottomSheet Open="_creating" Title="Nueva nota" OnClose="() => _creating = false">
+    <NoteForm SubmitLabel="Crear" OnSubmit="CreateAsync" OnCancel="() => _creating = false" />
+</BottomSheet>
+
+@code {
+    private static readonly TimeSpan LeaveAnimation = TimeSpan.FromMilliseconds(180);
+
+    // Las escrituras se hacen de una en una: cada movimiento depende del anterior.
+    private readonly SemaphoreSlim _gate = new(1, 1);
+
+    private BoardState? _state;
+    private ElementReference _root;
+    private IJSObjectReference? _module;
+    private IJSObjectReference? _dragAndDrop;
+    private DotNetObjectReference<NotesBoard>? _self;
+    private bool _creating;
+    private Guid? _editingId;
+    private Guid? _leavingId;
+    private Guid? _focusId;
+    private string _announcement = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Todo.Changed += OnExternalChange;
+        await ReloadAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            // Carga diferida: el módulo de arrastre solo se descarga en la página TODO.
+            _module = await JS.InvokeAsync<IJSObjectReference>("import", "./js/board.js");
+            _self = DotNetObjectReference.Create(this);
+            _dragAndDrop = await _module.InvokeAsync<IJSObjectReference>("init", _root, _self);
+        }
+
+        if (_focusId is { } id && _module is not null)
+        {
+            _focusId = null;
+            await _module.InvokeVoidAsync("focusNote", _root, id);
+        }
+    }
+
+    /// <summary>Llamado desde JS al soltar una nota.</summary>
+    [JSInvokable]
+    public Task OnDropAsync(Guid noteId, int priority, Guid? previousId, Guid? nextId) =>
+        MoveAsync(noteId, new MoveTarget((PriorityLevel)priority, previousId, nextId));
+
+    /// <summary>Llamado desde JS con Alt + flecha sobre una nota.</summary>
+    [JSInvokable]
+    public Task OnKeyMoveAsync(Guid noteId, string key)
+    {
+        if (_state?.KeyboardTarget(noteId, key) is not { } target)
+        {
+            return Task.CompletedTask;
+        }
+
+        _focusId = noteId;
+        return MoveAsync(noteId, target);
+    }
+
+    public void BeginEdit(Guid noteId)
+    {
+        _editingId = noteId;
+        StateHasChanged();
+    }
+
+    public void CancelEdit()
+    {
+        _focusId = _editingId;
+        _editingId = null;
+        StateHasChanged();
+    }
+
+    public Task SaveAsync(NoteDto note, NoteFormModel form)
+    {
+        _editingId = null;
+        _focusId = note.Id;
+        return PersistAsync(() => Todo.UpdateAsync(note.Id, form.Title, form.Description, form.Priority));
+    }
+
+    public async Task CompleteAsync(NoteDto note)
+    {
+        if (_state is null || _leavingId == note.Id)
+        {
+            return;
+        }
+
+        var (previous, next) = _state.Neighbours(note.Id);
+        _leavingId = note.Id;
+        StateHasChanged();
+        await Task.Delay(LeaveAnimation, Time);
+
+        _state.Remove(note.Id);
+        _leavingId = null;
+        _announcement = $"Nota {note.Title} completada.";
+        StateHasChanged();
+        await PersistAsync(() => Todo.CompleteAsync(note, previous, next));
+    }
+
+    public Task TogglePostponedAsync(NoteDto note)
+    {
+        var resume = note.Status == NoteStatus.Postponed;
+        _state?.TogglePostponed(note.Id);
+        _focusId = note.Id;
+        _announcement = $"Nota {note.Title} {(resume ? "reanudada" : "pospuesta")}.";
+        StateHasChanged();
+        return PersistAsync(() => resume ? Todo.ResumeAsync(note.Id) : Todo.PostponeAsync(note.Id));
+    }
+
+    public void Delete(NoteDto note)
+    {
+        Todo.Delete(note);
+        _state?.Remove(note.Id);
+        _announcement = $"Nota {note.Title} borrada.";
+        StateHasChanged();
+    }
+
+    private Task CreateAsync(NoteFormModel form)
+    {
+        _creating = false;
+        return PersistAsync(() => Todo.CreateAsync(form.Title, form.Description, form.Priority));
+    }
+
+    private Task MoveAsync(Guid noteId, MoveTarget target)
+    {
+        if (_state?.Find(noteId) is not { } note)
+        {
+            return Task.CompletedTask;
+        }
+
+        _state.Move(noteId, target);
+        var zone = _state.Zone(target.Priority, note.Status);
+        var position = zone.Select(n => n.Id).ToList().IndexOf(noteId) + 1;
+        _announcement =
+            $"Nota {note.Title} movida a {PriorityDisplay.Label(target.Priority)}, posición {position} de {zone.Count}.";
+        StateHasChanged();
+        return PersistAsync(() => Todo.MoveAsync(noteId, target.Priority, target.PreviousId, target.NextId));
+    }
+
+    /// <summary>Guarda y vuelve a leer: si falla, la relectura revierte el cambio optimista.</summary>
+    private async Task PersistAsync(Func<Task> operation)
+    {
+        await _gate.WaitAsync();
+        try
+        {
+            await operation();
+        }
+        catch (Exception ex) when (ex is DomainException or NotFoundException or ValidationException)
+        {
+            Toasts.Show("No se pudo guardar el cambio.");
+        }
+        finally
+        {
+            try
+            {
+                await ReloadAsync();
+                StateHasChanged();
+            }
+            finally
+            {
+                _gate.Release();
+            }
+        }
+    }
+
+    private async Task ReloadAsync() => _state = BoardState.From(await Todo.LoadAsync(), Todo.PendingDeletions);
+
+    private void OnExternalChange() => _ = InvokeAsync(async () =>
+    {
+        try
+        {
+            await ReloadAsync();
+            StateHasChanged();
+        }
+        catch (Exception ex)
+        {
+            await DispatchExceptionAsync(ex);
+        }
+    });
+
+    public async ValueTask DisposeAsync()
+    {
+        Todo.Changed -= OnExternalChange;
+        try
+        {
+            if (_dragAndDrop is not null)
+            {
+                await _dragAndDrop.InvokeVoidAsync("dispose");
+                await _dragAndDrop.DisposeAsync();
+            }
+
+            if (_module is not null)
+            {
+                await _module.DisposeAsync();
+            }
+        }
+        catch (JSDisconnectedException)
+        {
+            // El circuito ya se cerró: no queda nada que liberar en el navegador.
+        }
+
+        _self?.Dispose();
+    }
+}
