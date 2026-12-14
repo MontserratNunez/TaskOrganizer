@@ -1,3 +1,5 @@
+﻿using TaskOrganizer.Application;
+using TaskOrganizer.Infrastructure;
 using TaskOrganizer.Web.Components;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -5,8 +7,13 @@ var builder = WebApplication.CreateBuilder(args);
 // Add services to the container.
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
+builder.Services
+    .AddApplication()
+    .AddInfrastructure(builder.Configuration);
 
 var app = builder.Build();
+
+await app.Services.MigrateDatabaseAsync();
 
 // Configure the HTTP request pipeline.
 if (!app.Environment.IsDevelopment())

@@ -7,7 +7,9 @@
   <ItemGroup>
     <PackageReference Include="coverlet.collector" Version="6.0.4" />
     <PackageReference Include="FluentAssertions" Version="7.2.0" />
-    <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
+    <PackageReference Include="Microsoft.Extensions.Configuration" Version="10.0.16" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.16" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageReference Include="NSubstitute" Version="6.2.0" />
     <PackageReference Include="xunit" Version="2.9.3" />
@@ -22,6 +24,7 @@
     <ProjectReference Include="..\..\src\TaskOrganizer.Infrastructure\TaskOrganizer.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\TaskOrganizer.Application\TaskOrganizer.Application.csproj" />
     <ProjectReference Include="..\..\src\TaskOrganizer.Domain\TaskOrganizer.Domain.csproj" />
+    <ProjectReference Include="..\TaskOrganizer.TestSupport\TaskOrganizer.TestSupport.csproj" />
   </ItemGroup>
 
 </Project>

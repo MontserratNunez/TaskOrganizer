@@ -20,3 +20,12 @@ dotnet_sort_system_directives_first = true
 # Permite nombres Metodo_Escenario_Resultado en tests
 dotnet_diagnostic.CA1707.severity = none
 dotnet_diagnostic.CA1848.severity = suggestion
+# 'Event' es un concepto del dominio (eventos de calendario), no un evento .NET
+dotnet_diagnostic.CA1711.severity = none
+
+[**/Persistence/Migrations/*.cs]
+generated_code = true
+dotnet_analyzer_diagnostic.severity = none
+
+[tests/**/*.cs]
+dotnet_diagnostic.CA1861.severity = none

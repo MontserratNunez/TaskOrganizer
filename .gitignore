@@ -482,3 +482,7 @@ $RECYCLE.BIN/
 *.swp
 
 md/
+# Bases de datos SQLite locales
+*.db
+*.db-shm
+*.db-wal

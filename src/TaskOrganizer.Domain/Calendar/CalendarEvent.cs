@@ -13,8 +13,13 @@ public sealed class CalendarEvent
     public const int MaxDescriptionLength = 5000;
 
     private readonly List<Guid> _linkedNoteIds = [];
-    private readonly Dictionary<DateTimeOffset, OccurrenceOverride> _overrides = [];
+    private readonly List<OccurrenceOverride> _overrides = [];
     private TimeZoneInfo? _timeZone;
+
+    // Constructor para la persistencia (EF Core).
+    private CalendarEvent()
+    {
+    }
 
     private CalendarEvent(Guid id, EventDetails details)
     {
@@ -40,7 +45,7 @@ public sealed class CalendarEvent
 
     public IReadOnlyList<Guid> LinkedNoteIds => _linkedNoteIds;
 
-    public IReadOnlyCollection<OccurrenceOverride> Overrides => _overrides.Values;
+    public IReadOnlyCollection<OccurrenceOverride> Overrides => _overrides;
 
     public TimeSpan Duration => End - Start;
 
@@ -78,7 +83,7 @@ public sealed class CalendarEvent
     public void EditOccurrence(DateTimeOffset originalStart, EventDetails details, IRecurrenceExpander expander)
     {
         EnsureIsOccurrence(originalStart, expander);
-        if (_overrides.TryGetValue(originalStart, out var existing) && existing.IsCancelled)
+        if (FindOverride(originalStart) is { IsCancelled: true })
         {
             throw new DomainException("La repetición está cancelada; restáurala antes de editarla.");
         }
@@ -99,11 +104,11 @@ public sealed class CalendarEvent
     public void CancelOccurrence(DateTimeOffset originalStart, IRecurrenceExpander expander)
     {
         EnsureIsOccurrence(originalStart, expander);
-        _overrides[originalStart] = new OccurrenceOverride(Id, originalStart) { IsCancelled = true };
+        Store(new OccurrenceOverride(Id, originalStart) { IsCancelled = true });
     }
 
     /// <summary>Elimina la excepción de una repetición ("Restablecer como la serie"). Devuelve false si no había.</summary>
-    public bool RestoreOccurrence(DateTimeOffset originalStart) => _overrides.Remove(originalStart);
+    public bool RestoreOccurrence(DateTimeOffset originalStart) => _overrides.RemoveAll(o => o.OriginalStart == originalStart) > 0;
 
     /// <summary>Termina la serie justo antes de la repetición indicada (borra esa y las siguientes).</summary>
     public void EndBefore(DateTimeOffset originalStart, IRecurrenceExpander expander)
@@ -115,10 +120,7 @@ public sealed class CalendarEvent
         }
 
         Recurrence = Recurrence!.WithEnd(originalStart.AddTicks(-1), null);
-        foreach (var key in _overrides.Keys.Where(k => k >= originalStart).ToList())
-        {
-            _overrides.Remove(key);
-        }
+        _overrides.RemoveAll(o => o.OriginalStart >= originalStart);
     }
 
     /// <summary>Repeticiones que solapan con el rango, con excepciones aplicadas, ordenadas por inicio.</summary>
@@ -145,7 +147,7 @@ public sealed class CalendarEvent
         }
 
         // Excepciones movidas a este rango cuya repetición original queda fuera de él.
-        foreach (var original in _overrides.Keys.Where(k => !seen.Contains(k)))
+        foreach (var original in _overrides.Select(o => o.OriginalStart).Where(k => !seen.Contains(k)).ToList())
         {
             AddIfVisible(original);
         }
@@ -155,7 +157,7 @@ public sealed class CalendarEvent
 
         void AddIfVisible(DateTimeOffset original)
         {
-            _overrides.TryGetValue(original, out var ov);
+            var ov = FindOverride(original);
             if (ov is { IsCancelled: true })
             {
                 return;
@@ -169,7 +171,40 @@ public sealed class CalendarEvent
         }
     }
 
-    internal void EnsureIsOccurrence(DateTimeOffset originalStart, IRecurrenceExpander expander)
+    /// <summary>Quita una nota eliminada de la serie y de las excepciones. Devuelve true si hubo cambios.</summary>
+    public bool UnlinkNote(Guid noteId)
+    {
+        var changed = _linkedNoteIds.RemoveAll(id => id == noteId) > 0;
+        foreach (var ov in _overrides.ToList())
+        {
+            if (ov.LinkedNoteIds is { } ids && ids.Contains(noteId))
+            {
+                ov.LinkedNoteIds = [.. ids.Where(id => id != noteId)];
+                changed = true;
+            }
+        }
+
+        PruneOverrides();
+        return changed;
+    }
+
+    /// <summary>Repetición concreta con sus excepciones aplicadas. Falla si no es real o está cancelada.</summary>
+    public EventOccurrence GetOccurrence(DateTimeOffset originalStart, IRecurrenceExpander expander)
+    {
+        if (Recurrence is null)
+        {
+            return Project(Start, null);
+        }
+
+        EnsureIsOccurrence(originalStart, expander);
+        var ov = FindOverride(originalStart);
+        return ov is { IsCancelled: true }
+            ? throw new DomainException("La repetición está cancelada.")
+            : Project(originalStart, ov);
+    }
+
+    /// <summary>Falla si <paramref name="originalStart"/> no es una repetición real de la serie.</summary>
+    public void EnsureIsOccurrence(DateTimeOffset originalStart, IRecurrenceExpander expander)
     {
         ArgumentNullException.ThrowIfNull(expander);
         if (Recurrence is null)
@@ -184,7 +219,10 @@ public sealed class CalendarEvent
     }
 
     internal void ImportOverride(OccurrenceOverride source) =>
-        Store(NormalizeOverride(source with { EventId = Id }));
+        Store(NormalizeOverride(source.CopyFor(Id)));
+
+    private OccurrenceOverride? FindOverride(DateTimeOffset originalStart) =>
+        _overrides.Find(o => o.OriginalStart == originalStart);
 
     private static bool SameSet(IReadOnlyCollection<Guid> a, List<Guid> b) =>
         a.Count == b.Count && a.ToHashSet().SetEquals(b);
@@ -265,19 +303,27 @@ public sealed class CalendarEvent
 
     private void Store(OccurrenceOverride ov)
     {
+        var existing = FindOverride(ov.OriginalStart);
         if (ov.IsEmpty)
         {
-            _overrides.Remove(ov.OriginalStart);
+            if (existing is not null)
+            {
+                _overrides.Remove(existing);
+            }
         }
-        else
+        else if (existing is null)
         {
-            _overrides[ov.OriginalStart] = ov;
+            _overrides.Add(ov);
+        }
+        else if (!ReferenceEquals(existing, ov))
+        {
+            existing.CopyValuesFrom(ov);
         }
     }
 
     private void PruneOverrides()
     {
-        foreach (var ov in _overrides.Values.ToList())
+        foreach (var ov in _overrides.ToList())
         {
             Store(NormalizeOverride(ov));
         }
@@ -295,14 +341,13 @@ public sealed class CalendarEvent
         var end = ov.End ?? (start + Duration);
         var sameSchedule = start == ov.OriginalStart && end == ov.OriginalStart + Duration;
 
-        return ov with
-        {
-            Title = ov.Title == Title ? null : ov.Title,
-            Description = ov.Description is { } d && d == (Description ?? string.Empty) ? null : ov.Description,
-            Start = sameSchedule ? null : start,
-            End = sameSchedule ? null : end,
-            LinkedNoteIds = ov.LinkedNoteIds is { } ids && SameSet(ids, _linkedNoteIds) ? null : ov.LinkedNoteIds,
-        };
+        var copy = ov.CopyFor(ov.EventId);
+        copy.Title = ov.Title == Title ? null : ov.Title;
+        copy.Description = ov.Description is { } d && d == (Description ?? string.Empty) ? null : ov.Description;
+        copy.Start = sameSchedule ? null : start;
+        copy.End = sameSchedule ? null : end;
+        copy.LinkedNoteIds = ov.LinkedNoteIds is { } ids && SameSet(ids, _linkedNoteIds) ? null : ov.LinkedNoteIds;
+        return copy;
     }
 
     private EventOccurrence Project(DateTimeOffset originalStart, OccurrenceOverride? ov)

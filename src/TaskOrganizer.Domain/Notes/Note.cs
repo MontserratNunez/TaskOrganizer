@@ -10,6 +10,12 @@ public sealed class Note
 {
     public const int MaxDescriptionLength = 5000;
 
+    // Constructor para la persistencia (EF Core).
+    private Note()
+    {
+        Title = null!;
+    }
+
     private Note(Guid id, NoteTitle title, string? description, PriorityLevel priority, SortPosition position, DateTimeOffset now)
     {
         Id = id;
