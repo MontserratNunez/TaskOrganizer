@@ -17,5 +17,6 @@ csharp_using_directive_placement = outside_namespace:warning
 dotnet_style_qualification_for_field = false:suggestion
 csharp_style_var_for_built_in_types = true:suggestion
 dotnet_sort_system_directives_first = true
-dotnet_diagnostic.CA1707.severity = none   # permite Metodo_Escenario_Resultado en tests
+# Permite nombres Metodo_Escenario_Resultado en tests
+dotnet_diagnostic.CA1707.severity = none
 dotnet_diagnostic.CA1848.severity = suggestion
