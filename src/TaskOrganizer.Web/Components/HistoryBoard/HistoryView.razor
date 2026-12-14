@@ -1,0 +1,283 @@
+@implements IAsyncDisposable
+@inject HistoryActions History
+@inject TodoActions Todo
+@inject ToastService Toasts
+@inject IClock Clock
+@inject TimeProvider Time
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+
+<PageHeader Title="Historial" />
+
+<div class="history" data-ready="@(RendererInfo.IsInteractive ? "" : null)">
+    <HistoryFilterBar Filters="_filters"
+                      Today="Today"
+                      FiltersChanged="ApplyAsync"
+                      SearchChanged="SearchAsync" />
+
+    <div class="history-results" aria-busy="@(_stale ? "true" : "false")">
+        @if (_loaded)
+        {
+            @if (_items.Count > 0)
+            {
+                <HistoryList Items="_items" TimeZone="_timeZone" OnReopen="ReopenAsync" OnDelete="ConfirmDelete" />
+            }
+            else if (_filters.IsEmpty)
+            {
+                <p class="empty-state">Aún no hay notas completadas.</p>
+            }
+            else
+            {
+                <p class="empty-state">Ninguna nota coincide con los filtros.</p>
+                <Button OnClick="() => ApplyAsync(HistoryFilters.Empty)">Quitar filtros</Button>
+            }
+
+            @if (_cursor is not null)
+            {
+                <Button Class="load-more" Disabled="_loadingMore" OnClick="LoadMoreAsync">Cargar más</Button>
+            }
+        }
+    </div>
+</div>
+
+<p class="visually-hidden" aria-live="polite">@_announcement</p>
+
+<Modal Open="_deleting is not null" Title="Borrar definitivamente" OnClose="CancelDelete">
+    <ChildContent>
+        <p>«@_deleting?.Title» se borrará para siempre. Esta acción no se puede deshacer.</p>
+    </ChildContent>
+    <Footer>
+        <Button OnClick="CancelDelete">Cancelar</Button>
+        <Button Variant="ButtonVariant.Danger" Class="confirm-delete" OnClick="DeleteAsync">Borrar</Button>
+    </Footer>
+</Modal>
+
+@code {
+    private static readonly TimeSpan SearchDelay = TimeSpan.FromMilliseconds(250);
+
+    private readonly List<NoteDto> _items = [];
+    private readonly SemaphoreSlim _writes = new(1, 1);
+
+    private HistoryFilters _filters = HistoryFilters.Empty;
+    private TimeZoneInfo _timeZone = TimeZoneInfo.Utc;
+    private CancellationTokenSource _load = new();
+    private IJSObjectReference? _urlModule;
+    private string? _cursor;
+    private NoteDto? _deleting;
+    private bool _loaded;
+    private bool _stale;
+    private bool _loadingMore;
+    private string _announcement = string.Empty;
+
+    private DateOnly Today => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(Clock.UtcNow, _timeZone).DateTime);
+
+    protected override async Task OnInitializedAsync()
+    {
+        _timeZone = TimeZoneInfo.FindSystemTimeZoneById(Clock.TimeZoneId);
+        _filters = HistoryFilters.FromUri(new Uri(Navigation.Uri));
+        Navigation.LocationChanged += OnLocationChanged;
+        Todo.Changed += OnExternalChange;
+        await ReloadAsync();
+    }
+
+    private async Task ApplyAsync(HistoryFilters filters)
+    {
+        _filters = filters;
+        if (await ReloadAsync())
+        {
+            await SyncUrlAsync();
+        }
+    }
+
+    private async Task SearchAsync(string text)
+    {
+        _filters = _filters with { Search = text };
+        if (await ReloadAsync(SearchDelay))
+        {
+            await SyncUrlAsync();
+        }
+    }
+
+    /// <summary>
+    /// Carga la primera página y cancela la carga anterior. Devuelve false si otra la ha sustituido.
+    /// </summary>
+    private async Task<bool> ReloadAsync(TimeSpan delay = default)
+    {
+        var previous = _load;
+        _load = new CancellationTokenSource();
+        var token = _load.Token;
+        await previous.CancelAsync();
+        previous.Dispose();
+        _stale = true;
+
+        try
+        {
+            if (delay > TimeSpan.Zero)
+            {
+                await Task.Delay(delay, Time, token);
+            }
+
+            var page = await History.LoadAsync(_filters.ToQuery(_timeZone), token);
+            token.ThrowIfCancellationRequested();
+
+            _items.Clear();
+            Append(page);
+            _loaded = true;
+            _stale = false;
+            _loadingMore = false;
+            return true;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            return false;
+        }
+    }
+
+    private async Task LoadMoreAsync()
+    {
+        if (_cursor is null || _stale || _loadingMore)
+        {
+            return;
+        }
+
+        var token = _load.Token;
+        _loadingMore = true;
+        try
+        {
+            var page = await History.LoadAsync(_filters.ToQuery(_timeZone, _cursor), token);
+            token.ThrowIfCancellationRequested();
+            Append(page);
+            _loadingMore = false;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            // Cambiaron los filtros: la carga nueva sustituye a esta.
+        }
+    }
+
+    private void Append(HistoryPageDto page)
+    {
+        _items.AddRange(page.Groups.SelectMany(g => g.Items));
+        _cursor = page.NextCursor;
+    }
+
+    private Task ReopenAsync(NoteDto note) =>
+        ChangeAsync(note, () => History.ReopenAsync(note.Id), "Nota reabierta");
+
+    private void ConfirmDelete(NoteDto note) => _deleting = note;
+
+    private void CancelDelete() => _deleting = null;
+
+    private Task DeleteAsync()
+    {
+        if (_deleting is not { } note)
+        {
+            return Task.CompletedTask;
+        }
+
+        _deleting = null;
+        return ChangeAsync(note, () => History.DeletePermanentlyAsync(note.Id), "Nota borrada definitivamente");
+    }
+
+    /// <summary>Quita la nota de la lista y guarda; si falla, la relectura la recupera.</summary>
+    private async Task ChangeAsync(NoteDto note, Func<Task> operation, string message)
+    {
+        if (!_items.Remove(note))
+        {
+            return;
+        }
+
+        StateHasChanged();
+        await _writes.WaitAsync();
+        try
+        {
+            await operation();
+            _announcement = $"Nota {note.Title}: {message.ToLowerInvariant()}.";
+            Toasts.Show(message);
+
+            // Se vació lo cargado pero quedan páginas: se piden las siguientes.
+            if (_items.Count == 0 && _cursor is not null)
+            {
+                await ReloadAsync();
+            }
+        }
+        catch (Exception ex) when (ex is DomainException or NotFoundException)
+        {
+            Toasts.Show("No se pudo guardar el cambio.");
+            await ReloadAsync();
+        }
+        finally
+        {
+            _writes.Release();
+        }
+    }
+
+    /// <summary>Refleja los filtros en la URL sin navegar: no hay petición nueva ni se pierde el foco.</summary>
+    private async Task SyncUrlAsync()
+    {
+        try
+        {
+            _urlModule ??= await JS.InvokeAsync<IJSObjectReference>("import", "./js/url.js");
+            await _urlModule.InvokeVoidAsync("replaceQuery", "history", _filters.ToQueryString());
+        }
+        catch (JSDisconnectedException)
+        {
+            // El circuito ya se cerró.
+        }
+    }
+
+    // Enlace "Historial" o atrás/adelante con el componente ya abierto: la URL manda.
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs args)
+    {
+        var uri = new Uri(args.Location);
+        var historyPath = Navigation.ToAbsoluteUri("history").AbsolutePath;
+        if (!string.Equals(uri.AbsolutePath.TrimEnd('/'), historyPath, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        var filters = HistoryFilters.FromUri(uri);
+        if (filters.ToQueryString() != _filters.ToQueryString())
+        {
+            _filters = filters;
+            Refresh();
+        }
+    }
+
+    private void OnExternalChange() => Refresh();
+
+    private void Refresh() => _ = InvokeAsync(async () =>
+    {
+        try
+        {
+            if (await ReloadAsync())
+            {
+                StateHasChanged();
+            }
+        }
+        catch (Exception ex)
+        {
+            await DispatchExceptionAsync(ex);
+        }
+    });
+
+    public async ValueTask DisposeAsync()
+    {
+        Navigation.LocationChanged -= OnLocationChanged;
+        Todo.Changed -= OnExternalChange;
+        await _load.CancelAsync();
+        _load.Dispose();
+
+        if (_urlModule is not null)
+        {
+            try
+            {
+                await _urlModule.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+                // El circuito ya se cerró: no queda nada que liberar en el navegador.
+            }
+        }
+    }
+}

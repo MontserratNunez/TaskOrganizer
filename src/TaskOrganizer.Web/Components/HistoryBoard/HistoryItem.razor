@@ -1,0 +1,50 @@
+@using System.Globalization
+
+<li class="note row history-item">
+    <div class="note-text">
+        <span class="note-title">@Note.Title</span>
+        @if (Note.Description is not null)
+        {
+            <p class="note-description">@Note.Description</p>
+        }
+        @if (CompletedAt is { } completed)
+        {
+            <p class="note-date">
+                Completada el
+                <time datetime="@completed.ToString("O", CultureInfo.InvariantCulture)">
+                    @completed.ToString("d MMM yyyy, HH:mm", Spanish)
+                </time>
+            </p>
+        }
+    </div>
+    <div class="row-actions">
+        <IconButton IconName="rotate-ccw" Label="Reabrir" OnClick="() => OnReopen.InvokeAsync(Note)" />
+        <IconButton IconName="trash-2" Label="Borrar definitivamente" OnClick="() => OnDelete.InvokeAsync(Note)" />
+    </div>
+    <ActionMenu Class="touch-only" Items="MenuItems" />
+</li>
+
+@code {
+    private static readonly CultureInfo Spanish = CultureInfo.GetCultureInfo("es-ES");
+
+    [Parameter, EditorRequired]
+    public NoteDto Note { get; set; } = default!;
+
+    [Parameter, EditorRequired]
+    public TimeZoneInfo TimeZone { get; set; } = TimeZoneInfo.Utc;
+
+    [Parameter]
+    public EventCallback<NoteDto> OnReopen { get; set; }
+
+    [Parameter]
+    public EventCallback<NoteDto> OnDelete { get; set; }
+
+    private DateTimeOffset? CompletedAt =>
+        Note.CompletedAt is { } at ? TimeZoneInfo.ConvertTime(at, TimeZone) : null;
+
+    private IReadOnlyList<MenuAction> MenuItems =>
+    [
+        new("Reabrir", "rotate-ccw", () => OnReopen.InvokeAsync(Note)),
+        new("Borrar definitivamente", "trash-2", () => OnDelete.InvokeAsync(Note), Danger: true),
+    ];
+}

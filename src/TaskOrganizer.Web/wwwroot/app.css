@@ -489,6 +489,61 @@ body.is-dragging { cursor: grabbing; user-select: none; -webkit-user-select: non
   /* 16px evita que iOS haga zoom al enfocar. */
   .input { font-size: 16px; }
 }
+
+/* ---------- Historial ---------- */
+.history { display: flex; flex-direction: column; gap: var(--space-6); max-width: 760px; }
+.filters { display: flex; flex-direction: column; gap: var(--space-3); }
+
+.search-field { position: relative; display: block; }
+.search-field .icon { position: absolute; left: var(--space-3); top: 50%; translate: 0 -50%; color: var(--text-secondary); }
+.search-field .input { padding-left: 38px; }
+
+.filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 32px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  cursor: pointer;
+}
+.chip:hover { background: var(--bg-secondary); }
+.chip[aria-pressed="true"] { border-color: var(--accent-strong); background: var(--accent-soft); }
+.priority-chip .priority-dot { background: var(--priority-color); }
+/* Grupo oculto: sin relleno y con el punto hueco, además del color. */
+.priority-chip[aria-pressed="false"] { color: var(--text-secondary); }
+.priority-chip[aria-pressed="false"] .priority-dot { background: transparent; border: 2px solid var(--priority-color); }
+
+.date-range { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.date-range label { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--text-secondary); font-size: 13px; }
+.date-range .input { width: auto; min-height: 32px; font-size: 14px; color: var(--text); }
+
+.history-results { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-6); }
+.history-results > .group { align-self: stretch; }
+.history-results .empty-state { margin: 0; }
+.history-item { padding-left: var(--space-3); }
+.history-item .note-text { padding-top: 3px; }
+.note-date { margin: 0; color: var(--text-secondary); font-size: 12px; }
+.load-more { align-self: center; border-color: var(--border); }
+
+@media (max-width: 767px), (hover: none) {
+  .chip, .date-range .input { min-height: var(--touch-target); }
+  .date-range .input { font-size: 16px; }
+  .history-item .note-text { padding: var(--space-2) 0; }
+}
+
+/* En pantallas estrechas cada fila de filtros cabe en una línea. */
+@media (max-width: 767px) {
+  .filter-row { gap: 6px; }
+  .chip { gap: 6px; padding: 0 var(--space-2); font-size: 13px; }
+  .date-range { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
+  .date-range label { flex-direction: column; align-items: stretch; gap: 2px; min-width: 0; }
+  .date-range .input { width: 100%; min-width: 0; }
+}
+
 /* ---------- Errores de Blazor ---------- */
 #blazor-error-ui {
   display: none;

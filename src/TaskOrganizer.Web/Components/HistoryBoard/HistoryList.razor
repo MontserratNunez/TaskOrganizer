@@ -1,0 +1,34 @@
+@* Completadas agrupadas por prioridad. Dentro de cada grupo llegan ya de la más reciente a la más antigua. *@
+@foreach (var priority in HistoryFilters.AllPriorities)
+{
+    var notes = Items.Where(n => n.Priority == priority).ToList();
+    if (notes.Count > 0)
+    {
+        <section class="group @PriorityDisplay.CssClass(priority)" data-history-group="@((int)priority)" @key="priority">
+            <h2 class="group-header">
+                <span class="priority-dot" aria-hidden="true"></span>
+                @PriorityDisplay.Label(priority)
+            </h2>
+            <ul class="zone">
+                @foreach (var note in notes)
+                {
+                    <HistoryItem @key="note.Id" Note="note" TimeZone="TimeZone" OnReopen="OnReopen" OnDelete="OnDelete" />
+                }
+            </ul>
+        </section>
+    }
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<NoteDto> Items { get; set; } = [];
+
+    [Parameter, EditorRequired]
+    public TimeZoneInfo TimeZone { get; set; } = TimeZoneInfo.Utc;
+
+    [Parameter]
+    public EventCallback<NoteDto> OnReopen { get; set; }
+
+    [Parameter]
+    public EventCallback<NoteDto> OnDelete { get; set; }
+}

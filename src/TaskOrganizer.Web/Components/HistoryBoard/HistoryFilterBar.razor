@@ -1,0 +1,77 @@
+@using System.Globalization
+
+<div class="filters" role="search" aria-label="Filtros del historial">
+    <label class="search-field">
+        <span class="visually-hidden">Buscar en título y descripción</span>
+        <Icon Name="search" />
+        <input type="search" class="input" placeholder="Buscar" autocomplete="off"
+               maxlength="@HistoryFilters.MaxSearchLength"
+               value="@Filters.Search"
+               @oninput="e => SearchChanged.InvokeAsync(e.Value?.ToString() ?? string.Empty)" />
+    </label>
+
+    <div class="filter-row" role="group" aria-label="Fecha de completado">
+        @foreach (var (preset, label) in Presets)
+        {
+            <button type="button" class="chip" aria-pressed="@Pressed(Filters.Matches(preset, Today))"
+                    @onclick="() => ChangeAsync(Filters.WithPreset(preset, Today))">
+                @label
+            </button>
+        }
+        <span class="date-range">
+            <label>
+                Desde
+                <input type="date" class="input date-from" value="@Format(Filters.From)"
+                       @onchange="e => ChangeAsync(Filters.WithFrom(HistoryFilters.ParseDate(e.Value?.ToString())))" />
+            </label>
+            <label>
+                Hasta
+                <input type="date" class="input date-to" value="@Format(Filters.To)"
+                       @onchange="e => ChangeAsync(Filters.WithTo(HistoryFilters.ParseDate(e.Value?.ToString())))" />
+            </label>
+        </span>
+    </div>
+
+    <div class="filter-row" role="group" aria-label="Prioridades visibles">
+        @foreach (var priority in HistoryFilters.AllPriorities)
+        {
+            <button type="button" class="chip priority-chip @PriorityDisplay.CssClass(priority)"
+                    aria-pressed="@Pressed(Filters.Shows(priority))"
+                    @onclick="() => ChangeAsync(Filters.Toggle(priority))">
+                <span class="priority-dot" aria-hidden="true"></span>
+                @PriorityDisplay.Label(priority)
+            </button>
+        }
+    </div>
+</div>
+
+@code {
+    private static readonly (DatePreset Preset, string Label)[] Presets =
+    [
+        (DatePreset.Today, "Hoy"),
+        (DatePreset.LastWeek, "Últimos 7 días"),
+        (DatePreset.LastMonth, "Últimos 30 días"),
+        (DatePreset.All, "Todo"),
+    ];
+
+    [Parameter, EditorRequired]
+    public HistoryFilters Filters { get; set; } = HistoryFilters.Empty;
+
+    [Parameter, EditorRequired]
+    public DateOnly Today { get; set; }
+
+    /// <summary>Cambió la fecha o la prioridad: se aplica de inmediato.</summary>
+    [Parameter]
+    public EventCallback<HistoryFilters> FiltersChanged { get; set; }
+
+    /// <summary>Se escribió en la búsqueda: el padre la aplica con retardo.</summary>
+    [Parameter]
+    public EventCallback<string> SearchChanged { get; set; }
+
+    private static string Pressed(bool pressed) => pressed ? "true" : "false";
+
+    private static string Format(DateOnly? date) =>
+        date?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? string.Empty;
+
+    private Task ChangeAsync(HistoryFilters filters) => FiltersChanged.InvokeAsync(filters);
+}

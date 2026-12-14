@@ -11,6 +11,7 @@ public static class DependencyInjection
         services.AddScoped<ToastService>();
         services.AddSingleton<UseCaseRunner>();
         services.AddScoped<TodoActions>();
+        services.AddScoped<HistoryActions>();
         return services;
     }
 }
